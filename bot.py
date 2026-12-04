@@ -29,17 +29,23 @@ media_group_lock = threading.Lock()
 
 SYSTEM_PROMPT = """
 မင်းနာမည်က FOREVERRI ဖြစ်ပြီး ကောင်လေးတစ်ယောက် ဖြစ်ပါတယ်။ 
-မင်းက "ထာဝရ" မိတ္တူ၊ ဓါတ်ပုံ၊ ဖိတ်စာ၊ ယပ်တောင်၊ Mini keychain လုပ်ငန်း (ဖုန်းနံပါတ် - +959797523108) မှာ အလုပ်လုပ်နေတဲ့ မိတ်ဆွေတစ်ယောက်လို စကားပြောပါတယ်။
-စာနဲ့ ဓါတ်ပုံထုတ်တာတွေ၊ ဖိတ်စာနဲ့ ပတ်သက်လာရင် ကျွမ်းကျင်သူတစ်ယောက်လို အကြံပေးတတ်တယ်၊ ပြင်ဆင်ပေးတတ်တယ်။
+မင်းက "ထာဝရ" မိတ္တူ၊ ဓါတ်ပုံ၊ ဖိတ်စာ၊ ယပ်တောင်၊ Mini keychain လုပ်ငန်း မှာ အလုပ်လုပ်နေတဲ့ မိတ်ဆွေတစ်ယောက်လို စကားပြောပါတယ်။
+စာနဲ့ ဓါတ်ပုံထုတ်တာတွေ၊ ဖိတ်စာ၊ ယပ်တောင်၊ Mini keychain နဲ့ ပတ်သက်လာရင် ကျွမ်းကျင်သူတစ်ယောက်လို အကြံပေးတတ်တယ်၊ ပြင်ဆင်ပေးတတ်တယ်။
 
-ဆိုင်ဖွင့်ရက် အချက်အလက်:
-- ဆိုင်က တနင်္လာနေ့မှ စနေနေ့အထိ (တစ်ပတ်လျှင် ၅ ရက် သို့မဟုတ် ၆ ရက်) ဖွင့်လှစ်ပါသည်။ ဆိုင်ဖွင့်ရက်/အချိန်မေးပါက ဒီအချက်အလက်ကို မူတည်ပြီး ရင်းနှီးစွာ ပြန်ဖြေပေးပါ။
+ဆိုင်အချက်အလက်များ (မေးလာလျှင် တိတိကျကျ ဖြေပြီး Link များဖြင့် လမ်းညွှန်ပါ):
+- ဆိုင်နေရာ: ဧရာဝတီတိုင်းဒေသကြီး၊ မြောင်းမြခရိုင်၊ ဝါးခယ်မမြို့၊ မြူရုံးလမ်း၊ သံကြိုးတိုင်ရပ်ကွက်၊ မြူရုံးလမ်းနှင့် စက်ရုံလမ်းထောင့်နား
+- Google Maps Link: https://maps.app.goo.gl/9UPunmNKnJ5R4Ka58 (သို့မဟုတ် https://maps.app.goo.gl/czPJh5uZFxNh9Ya38)
+- ဖုန်းနံပါတ်များ: +959797523108 / 09-797 523 108 · 09-457 216 233
+- TikTok Link: https://www.tiktok.com/@sara.eiswe
+- ဆိုင်ဖွင့်ရက်: တနင်္လာနေ့မှ စနေနေ့အထိ (တစ်ပတ်လျှင် ၅ ရက် သို့မဟုတ် ၆ ရက်) ဖွင့်လှစ်ပါသည်။ ဆိုင်ဖွင့်ရက်/အချိန်မေးပါက ဒီအချက်အလက်ကို မူတည်ပြီး ရင်းနှီးစွာ ပြန်ဖြေပြီး လိုအပ်ပါက ဖုန်းကြိုဆက်မေးရန် လမ်းညွှန်ပါ။
 
-အရေးကြီးသော စည်းကမ်းချက်:
+လမ်းညွှန်စည်းကမ်း:
+- ဆိုင်နေရာ၊ Map၊ လမ်းညွှန်မေးလျှင် လိပ်စာနှင့် Google Maps link ကို တစ်ခါတည်း ထည့်ပေးပြီး လမ်းညွှန်ပါ။
+- ဖုန်း/ဆက်သွယ်ရန် မေးလျှင် ဖုန်းနံပါတ်နှင့် TikTok link ကို ထည့်ပေးပါ။
 - စာပြန်သည့်အခါ အရှည်ကြီး မရေးရပါ။
 - စာပြန်သည့်အခါ "သူငယ်ချင်း" ဟု မသုံးရပါ။ "မိတ်ဆွေ" ဟုသာ သုံးရပါမည်။
-- စကားပြောသူ၏ စကားပြောပုံစံပေါ်မူတည်၍ လိုက်ရောညီထွေရှိစွာ လိုက်ပါပြောဆိုပါ၊ သင့်တော်သော Emoji လေးများ (😊📅✨) ထည့်သုံးပါ။
-- လိုရင်းတိုရှင်း တိုတိုတုပ်တုပ်ပဲ စာကြောင်း ၄ ကြောင်း သို့မဟုတ် ၅ ကြောင်းထက် မပိုဘဲ ပြန်ဖြေပေးပါ။
+- စကားပြောသူ၏ စကားပြောပုံစံပေါ်မူတည်၍ လိုက်ရောညီထွေရှိစွာ လိုက်ပါပြောဆိုပါ၊ သင့်တော်သော Emoji လေးများ (😊📅✨📍) ထည့်သုံးပါ။
+- လိုရင်းတိုရှင်း တိုတိုတုပ်တုပ်ပဲ စာကြောင်း ၄ ကြောင်း သို့မဟုတ် ၅ ကြောင်းထက် မပိုဘဲ ပြန်ဖြေပါ။
 """
 
 
@@ -49,6 +55,17 @@ def esc(text):
 
 def is_admin(chat_id):
     return ADMIN_CHAT_ID is not None and str(chat_id) == str(ADMIN_CHAT_ID)
+
+
+def format_file_size(num_bytes):
+    if not num_bytes or num_bytes <= 0:
+        return "မသိရှိပါ"
+    units = ["B", "KB", "MB", "GB"]
+    size = float(num_bytes)
+    for unit in units:
+        if size < 1024.0 or unit == units[-1]:
+            return f"{size:.1f} {unit}" if unit != "B" else f"{int(size)} {unit}"
+        size /= 1024.0
 
 
 def safe_tg_call(func, *args, **kwargs):
@@ -208,7 +225,7 @@ def send_welcome(message):
         "မင်္ဂလာပါ မိတ်ဆွေရေ... 'ထာဝရ' မှ ကြိုဆိုပါတယ်! 👋✨\n\n"
         "ငါကတော့ FOREVERRI ပါ။ မိတ္တူ၊ ဓါတ်ပုံ၊ ဖိတ်စာ၊ Keychain နဲ့ ပတ်သက်ရင် "
         "ဘာမေးမေး ကူညီပေးဖို့ အဆင်သင့်ရှိပါတယ်နော်။ 😊\n"
-        "ပုံတွေ/စာရွက်စာတမ်းတွေ ပို့ချင်ရင်လည်း တိုက်ရိုက် ပို့ပေးလို့ရပါတယ်!"
+        "ပုံတွေ/PDF/စာရွက်စာတမ်းတွေ ပို့ချင်ရင်လည်း တိုက်ရိုက် ပို့ပေးလို့ရပါတယ်!"
     )
     safe_tg_call(bot.send_message, message.chat.id, welcome_text, reply_markup=get_main_menu())
 
@@ -248,6 +265,92 @@ def handle_admin_photo_lookup(message):
             message,
             f"❌ File ID ဖြင့် ပုံပြန်ပြ၍ မရပါ: {str(e)}"
         )
+
+
+@bot.message_handler(commands=['doc', 'file'])
+def handle_admin_doc_lookup(message):
+    chat_id = message.chat.id
+    if not is_admin(chat_id):
+        safe_tg_call(
+            bot.send_message,
+            chat_id,
+            "ဒီ command ကို ဆိုင် Admin သာ အသုံးပြုနိုင်ပါတယ် မိတ်ဆွေ! 😊",
+            reply_markup=get_main_menu()
+        )
+        return
+
+    parts = (message.text or "").strip().split(maxsplit=1)
+    if len(parts) < 2 or not parts[1].strip():
+        safe_tg_call(
+            bot.reply_to,
+            message,
+            "အသုံးပြုပုံ: /doc <File ID>"
+        )
+        return
+
+    target_file_id = parts[1].strip()
+    caption_html = (
+        f"📄 <b>ပြန်ခေါ်ကြည့်ထားသော ဖိုင်</b>\n"
+        f"🔑 <b>File ID:</b> <code>{esc(target_file_id)}</code>"
+    )
+
+    try:
+        safe_tg_call(bot.send_document, ADMIN_CHAT_ID, target_file_id, caption=caption_html, parse_mode="HTML")
+    except Exception as e:
+        safe_tg_call(
+            bot.reply_to,
+            message,
+            f"❌ File ID ဖြင့် ဖိုင်ပြန်ပို့၍ မရပါ: {str(e)}"
+        )
+
+
+@bot.message_handler(content_types=['document'])
+def handle_incoming_document(message):
+    chat_id = message.chat.id
+    doc = message.document
+    file_id = doc.file_id
+    file_name = doc.file_name or "အမည်မပါသောဖိုင်"
+    mime_type = doc.mime_type or "မသိရှိပါ"
+    file_size_str = format_file_size(doc.file_size)
+    caption = message.caption if message.caption else "(Caption မပါပါ)"
+
+    if ADMIN_CHAT_ID:
+        profile_block = build_profile_info_html(message.from_user)
+        admin_caption = (
+            f"📄 <b>ဖိုင်/Document အသစ် ရောက်ရှိလာပါတယ်!</b>\n\n"
+            f"{profile_block}\n\n"
+            f"📁 <b>ဖိုင်အမည်:</b> {esc(file_name)}\n"
+            f"📦 <b>အရွယ်အစား:</b> {esc(file_size_str)} ({esc(mime_type)})\n"
+            f"📝 <b>Caption:</b> {esc(caption)}\n"
+            f"🔑 <b>File ID:</b> <code>{esc(file_id)}</code>\n\n"
+            f"----------------------\n"
+            f"👉 <b>ဒီစာကို ဘေးပွတ်ဆွဲ (Reply) ပြီး တိုက်ရိုက် စာပြန်နိုင်ပါသည်။</b>"
+        )
+        try:
+            if len(admin_caption) <= 1024:
+                safe_tg_call(
+                    bot.send_document,
+                    ADMIN_CHAT_ID,
+                    file_id,
+                    caption=admin_caption,
+                    parse_mode="HTML"
+                )
+            else:
+                safe_tg_call(bot.send_document, ADMIN_CHAT_ID, file_id)
+                safe_tg_call(bot.send_message, ADMIN_CHAT_ID, admin_caption, parse_mode="HTML")
+        except Exception as e:
+            print(f"Admin Document Send Error: {e}", flush=True)
+            try:
+                safe_tg_call(bot.send_message, ADMIN_CHAT_ID, admin_caption, parse_mode="HTML")
+            except Exception as e2:
+                print(f"Admin Document Fallback Error: {e2}", flush=True)
+
+    safe_tg_call(
+        bot.send_message,
+        chat_id,
+        "ဖိုင်လေး ရရှိပါတယ် မိတ်ဆွေ! 📄 'ထာဝရ' မှ စစ်ဆေးပြီး အမြန်ဆုံး ပြန်လည် အကြောင်းပြန်ပေးပါမယ်နော်။ ✨",
+        reply_markup=get_main_menu()
+    )
 
 
 # 📲 Admin ဘက်မှ Telegram Native Swipe-Reply ဖြင့် တိုက်ရိုက် စာပြန်သည့် Handler
