@@ -1,3 +1,4 @@
+import html
 import os
 import re
 import threading
@@ -40,13 +41,21 @@ SYSTEM_PROMPT = """
 """
 
 
-def build_profile_info(user):
+def esc(text):
+    return html.escape(str(text or ""), quote=False)
+
+
+def build_profile_info_html(user):
     full_name = " ".join(filter(None, [user.first_name, user.last_name])).strip() or "အမည်မသိ"
-    lines = [f"👤 အမည်: {full_name}", f"🆔 User ID: {user.id}"]
+    lines = [
+        f"👤 <b>အမည်:</b> {esc(full_name)}",
+        f"🆔 <b>User ID:</b> <code>{user.id}</code>",
+    ]
     if user.username:
-        lines.append(f"🔗 Profile: https://t.me/{user.username}")
+        uname = esc(user.username)
+        lines.append(f'🔗 <b>Profile:</b> <a href="https://t.me/{uname}">@{uname}</a>')
     else:
-        lines.append(f"🔗 Profile Link: tg://user?id={user.id}")
+        lines.append(f'🔗 <b>Profile:</b> <a href="tg://user?id={user.id}">User Profile</a>')
     return "\n".join(lines)
 
 
@@ -106,31 +115,48 @@ def flush_media_group(group_key):
     if not ADMIN_CHAT_ID:
         return
 
-    profile_block = build_profile_info(user)
+    profile_block = build_profile_info_html(user)
     count = len(items)
 
     photo_details = []
     for idx, item in enumerate(items, start=1):
-        cap = item["caption"] if item["caption"] else "(Caption မပါပါ)"
-        photo_details.append(f"  [{idx}] Caption: {cap}\n      File ID: {item['file_id']}")
+        cap = esc(item["caption"]) if item["caption"] else "(Caption မပါပါ)"
+        fid = esc(item["file_id"])
+        photo_details.append(
+            f"  [{idx}] <b>Caption:</b> {cap}\n"
+            f"      <b>File ID:</b> <code>{fid}</code>"
+        )
 
     admin_msg = (
-        f"📸 ဓါတ်ပုံအသစ် ({count} ပုံ) ရောက်ရှိလာပါတယ်!\n\n"
+        f"📸 <b>ဓါတ်ပုံအသစ် ({count} ပုံ) ရောက်ရှိလာပါတယ်!</b>\n\n"
         f"{profile_block}\n\n"
-        f"🗂️ ပုံအချက်အလက်များ:\n" + "\n".join(photo_details) + "\n\n"
+        f"🗂️ <b>ပုံအချက်အလက်များ:</b>\n" + "\n".join(photo_details) + "\n\n"
         f"----------------------\n"
-        f"👉 ဒီစာကို ဘေးပွတ်ဆွဲ (Reply) ပြီး တိုက်ရိုက် စာပြန်နိုင်ပါသည်။"
+        f"👉 <b>ဒီစာကို ဘေးပွတ်ဆွဲ (Reply) ပြီး တိုက်ရိုက် စာပြန်နိုင်ပါသည်။</b>"
     )
 
     try:
-        # parse_mode မသုံးဘဲ ပို့ခြင်းဖြင့် *, _, `, [ ပါသော စာသား/နာမည်များကြောင့် error မတက်စေရန် ကာကွယ်သည်
-        bot.send_photo(ADMIN_CHAT_ID, first["file_id"], caption=admin_msg)
+        if count == 1:
+            bot.send_photo(ADMIN_CHAT_ID, first["file_id"], caption=admin_msg, parse_mode="HTML")
+        else:
+            # Telegram media group caption က 1024 characters ထက် ကျော်သွားနိုင်ရင် text ခွဲပို့ရန် စစ်ဆေးမည်
+            if len(admin_msg) <= 1024:
+                media = [
+                    InputMediaPhoto(items[0]["file_id"], caption=admin_msg, parse_mode="HTML")
+                ] + [InputMediaPhoto(it["file_id"]) for it in items[1:]]
+                bot.send_media_group(ADMIN_CHAT_ID, media)
+            else:
+                media = [InputMediaPhoto(it["file_id"]) for it in items]
+                bot.send_media_group(ADMIN_CHAT_ID, media)
+                bot.send_message(ADMIN_CHAT_ID, admin_msg, parse_mode="HTML")
     except Exception as e:
-        print(f"Admin Photo Send Error: {e}", flush=True)
+        print(f"Admin Media Send Error: {e}", flush=True)
         try:
-            bot.send_message(ADMIN_CHAT_ID, admin_msg)
+            for it in items:
+                bot.send_photo(ADMIN_CHAT_ID, it["file_id"])
+            bot.send_message(ADMIN_CHAT_ID, admin_msg, parse_mode="HTML")
         except Exception as e2:
-            print(f"Admin Fallback Text Send Error: {e2}", flush=True)
+            print(f"Admin Fallback Send Error: {e2}", flush=True)
 
 
 @app.route(f"/{TOKEN}", methods=["POST"])
@@ -200,7 +226,6 @@ def handle_incoming_photo(message):
         "caption": caption,
     }
 
-    # Album (media_group_id) ဖြစ်ပါက ခေတ္တစုစည်းပြီး တစ်ခါတည်း ပို့မည်؛ တစ်ပုံတည်းဆိုလည်း buffer ထဲထည့်ပြီး ခဏစောင့်ပို့မည်
     group_key = f"{chat_id}:{message.media_group_id}" if message.media_group_id else f"{chat_id}:single:{message.message_id}"
 
     with media_group_lock:
@@ -296,16 +321,16 @@ def handle_all_messages(message):
 
     if current_state == "CHAT_WITH_ADMIN":
         if ADMIN_CHAT_ID:
-            profile_block = build_profile_info(message.from_user)
+            profile_block = build_profile_info_html(message.from_user)
             admin_msg = (
-                f"💬 Customer ထံမှ တိုက်ရိုက် ပြန်လည် ပို့လိုက်သောစာ:\n\n"
+                f"💬 <b>Customer ထံမှ တိုက်ရိုက် ပြန်လည် ပို့လိုက်သောစာ:</b>\n\n"
                 f"{profile_block}\n\n"
-                f"📝 စာသား:\n{user_text}\n\n"
+                f"📝 <b>စာသား:</b>\n{esc(user_text)}\n\n"
                 f"----------------------\n"
-                f"👉 ဒီစာကို ဘေးပွတ်ဆွဲ (Reply) ပြီး တိုက်ရိုက် စာပြန်နိုင်ပါသည်။"
+                f"👉 <b>ဒီစာကို ဘေးပွတ်ဆွဲ (Reply) ပြီး တိုက်ရိုက် စာပြန်နိုင်ပါသည်။</b>"
             )
             try:
-                bot.send_message(ADMIN_CHAT_ID, admin_msg)
+                bot.send_message(ADMIN_CHAT_ID, admin_msg, parse_mode="HTML")
             except Exception as e:
                 print(f"Admin Relay Error: {e}", flush=True)
 
@@ -315,16 +340,16 @@ def handle_all_messages(message):
     if current_state == "WAITING_FOR_FEEDBACK":
         user_states[chat_id] = None
         if ADMIN_CHAT_ID:
-            profile_block = build_profile_info(message.from_user)
+            profile_block = build_profile_info_html(message.from_user)
             admin_msg = (
-                f"📩 Feedback အသစ်ရောက်လာပါတယ်!\n\n"
+                f"📩 <b>Feedback အသစ်ရောက်လာပါတယ်!</b>\n\n"
                 f"{profile_block}\n\n"
-                f"💬 Feedback စာသား:\n{user_text}\n\n"
+                f"💬 <b>Feedback စာသား:</b>\n{esc(user_text)}\n\n"
                 f"----------------------\n"
-                f"👉 ဒီစာကို ဘေးပွတ်ဆွဲ (Reply) ပြီး တိုက်ရိုက် စာပြန်နိုင်ပါသည်။"
+                f"👉 <b>ဒီစာကို ဘေးပွတ်ဆွဲ (Reply) ပြီး တိုက်ရိုက် စာပြန်နိုင်ပါသည်။</b>"
             )
             try:
-                bot.send_message(ADMIN_CHAT_ID, admin_msg)
+                bot.send_message(ADMIN_CHAT_ID, admin_msg, parse_mode="HTML")
             except Exception as e:
                 print(f"Admin Send Error: {e}", flush=True)
 
