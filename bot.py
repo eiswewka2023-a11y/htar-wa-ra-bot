@@ -195,7 +195,7 @@ def webhook():
         return "", 200
     try:
         bot.remove_webhook()
-        bot.set_webhook(url=f"https://htar-wa-ra-bot.onrender.com/{TOKEN}")
+        bot.set_webhook(url=f"https://htar-wa-ra-bot-1.onrender.com/{TOKEN}")
     except Exception as e:
         print(f"Webhook Setup Error: {e}", flush=True)
     return "Htar Wa Ra Bot is running smoothly!", 200
