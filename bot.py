@@ -71,7 +71,13 @@ def get_main_menu():
 
 
 def generate_ai_response(prompt_text):
-    models_to_try = ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-1.5-flash']
+    # gemini-3.5-flash-lite ကို အဓိကထား၍ Fallback model များ ထည့်သွင်းထားသည်
+    models_to_try = [
+        "gemini-3.5-flash-lite",
+        "gemini-3.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.5-flash",
+    ]
 
     for model_name in models_to_try:
         try:
@@ -82,8 +88,8 @@ def generate_ai_response(prompt_text):
                     system_instruction=SYSTEM_PROMPT
                 )
             )
-            if response and response.text:
-                return response.text
+            if response and response.text and response.text.strip():
+                return response.text.strip()
         except Exception as e:
             print(f"Model {model_name} Error: {e}", flush=True)
 
@@ -102,7 +108,6 @@ def flush_media_group(group_key):
     chat_id = first["chat_id"]
     user = first["user"]
 
-    # User ဘက်သို့ ပုံအတွဲလိုက်အတွက် စာတစ်ခါသာ ပြန်ပို့မည် (Admin/Profile link မပါဝင်ပါ)
     try:
         bot.send_message(
             chat_id,
@@ -139,7 +144,6 @@ def flush_media_group(group_key):
         if count == 1:
             bot.send_photo(ADMIN_CHAT_ID, first["file_id"], caption=admin_msg, parse_mode="HTML")
         else:
-            # Telegram media group caption က 1024 characters ထက် ကျော်သွားနိုင်ရင် text ခွဲပို့ရန် စစ်ဆေးမည်
             if len(admin_msg) <= 1024:
                 media = [
                     InputMediaPhoto(items[0]["file_id"], caption=admin_msg, parse_mode="HTML")
