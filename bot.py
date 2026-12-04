@@ -2,8 +2,10 @@ import html
 import os
 import re
 import threading
+import time
 from flask import Flask, request
 import telebot
+from telebot.apihelper import ApiTelegramException
 from telebot.types import ReplyKeyboardMarkup, KeyboardButton, InputMediaPhoto
 from google import genai
 from google.genai import types
@@ -45,6 +47,26 @@ def esc(text):
     return html.escape(str(text or ""), quote=False)
 
 
+def is_admin(chat_id):
+    return ADMIN_CHAT_ID is not None and str(chat_id) == str(ADMIN_CHAT_ID)
+
+
+def safe_tg_call(func, *args, **kwargs):
+    """Telegram 429 Too Many Requests တက်ပါက retry_after စောင့်ပြီး ပြန်ပို့မည်"""
+    for attempt in range(3):
+        try:
+            return func(*args, **kwargs)
+        except ApiTelegramException as e:
+            if e.error_code == 429 and attempt < 2:
+                retry_after = 1
+                if isinstance(e.result_json, dict):
+                    params = e.result_json.get("parameters") or {}
+                    retry_after = int(params.get("retry_after", 1))
+                time.sleep(max(retry_after, 1) + 0.2)
+                continue
+            raise
+
+
 def build_profile_info_html(user):
     full_name = " ".join(filter(None, [user.first_name, user.last_name])).strip() or "အမည်မသိ"
     lines = [
@@ -75,9 +97,9 @@ def generate_ai_response(prompt_text):
     models_to_try = [
         "gemini-3.5-flash-lite",
         "gemini-3.5-flash",
-        "gemini-2.5-flash-lite",
-        "gemini-2.5-flash",
     ]
+
+    location_blocked = False
 
     for model_name in models_to_try:
         try:
@@ -91,7 +113,13 @@ def generate_ai_response(prompt_text):
             if response and response.text and response.text.strip():
                 return response.text.strip()
         except Exception as e:
+            err_str = str(e)
             print(f"Model {model_name} Error: {e}", flush=True)
+            if "User location is not supported" in err_str or "FAILED_PRECONDITION" in err_str:
+                location_blocked = True
+
+    if location_blocked:
+        return "⚠️ လက်ရှိ IP/Location မှ Gemini API ကို တိုက်ရိုက် ခေါ်သုံး၍ မရသေးပါ မိတ်ဆွေ။ Supported region/network ဖြင့် စမ်းသပ်ပေးပါနော်။ 🙏"
 
     return "⏳ လက်ရှိတွင် AI မေးခွန်းအမေးများနေသဖြင့် ခေတ္တ ခိုနားနေပါသည် မိတ်ဆွေ။\n\n၁ မိနစ်ခန့် စောင့်ပြီးမှ ထပ်မေးပေးပါနော် သို့မဟုတ် ဆိုင်သို့ တိုက်ရိုက် မေးမြန်းနိုင်ပါသည်။ 🙏"
 
@@ -109,7 +137,8 @@ def flush_media_group(group_key):
     user = first["user"]
 
     try:
-        bot.send_message(
+        safe_tg_call(
+            bot.send_message,
             chat_id,
             "ဓါတ်ပုံလေး ရရှိပါတယ် မိတ်ဆွေ! 📸 'ထာဝရ' မှ စစ်ဆေးပြီး အမြန်ဆုံး ပြန်လည် အကြောင်းပြန်ပေးပါမယ်နော်။ ✨",
             reply_markup=get_main_menu()
@@ -142,23 +171,23 @@ def flush_media_group(group_key):
 
     try:
         if count == 1:
-            bot.send_photo(ADMIN_CHAT_ID, first["file_id"], caption=admin_msg, parse_mode="HTML")
+            safe_tg_call(bot.send_photo, ADMIN_CHAT_ID, first["file_id"], caption=admin_msg, parse_mode="HTML")
         else:
             if len(admin_msg) <= 1024:
                 media = [
                     InputMediaPhoto(items[0]["file_id"], caption=admin_msg, parse_mode="HTML")
                 ] + [InputMediaPhoto(it["file_id"]) for it in items[1:]]
-                bot.send_media_group(ADMIN_CHAT_ID, media)
+                safe_tg_call(bot.send_media_group, ADMIN_CHAT_ID, media)
             else:
                 media = [InputMediaPhoto(it["file_id"]) for it in items]
-                bot.send_media_group(ADMIN_CHAT_ID, media)
-                bot.send_message(ADMIN_CHAT_ID, admin_msg, parse_mode="HTML")
+                safe_tg_call(bot.send_media_group, ADMIN_CHAT_ID, media)
+                safe_tg_call(bot.send_message, ADMIN_CHAT_ID, admin_msg, parse_mode="HTML")
     except Exception as e:
         print(f"Admin Media Send Error: {e}", flush=True)
         try:
             for it in items:
-                bot.send_photo(ADMIN_CHAT_ID, it["file_id"])
-            bot.send_message(ADMIN_CHAT_ID, admin_msg, parse_mode="HTML")
+                safe_tg_call(bot.send_photo, ADMIN_CHAT_ID, it["file_id"])
+            safe_tg_call(bot.send_message, ADMIN_CHAT_ID, admin_msg, parse_mode="HTML")
         except Exception as e2:
             print(f"Admin Fallback Send Error: {e2}", flush=True)
 
@@ -171,10 +200,15 @@ def get_message():
     return "!", 200
 
 
-@app.route("/")
+@app.route("/", methods=["GET", "HEAD"])
 def webhook():
-    bot.remove_webhook()
-    bot.set_webhook(url=f"https://htar-wa-ra-bot.onrender.com/{TOKEN}")
+    if request.method == "HEAD":
+        return "", 200
+    try:
+        bot.remove_webhook()
+        bot.set_webhook(url=f"https://htar-wa-ra-bot.onrender.com/{TOKEN}")
+    except Exception as e:
+        print(f"Webhook Setup Error: {e}", flush=True)
     return "Htar Wa Ra Bot is running smoothly!", 200
 
 
@@ -187,13 +221,51 @@ def send_welcome(message):
         "ဘာမေးမေး ကူညီပေးဖို့ အဆင်သင့်ရှိပါတယ်နော်။ 😊\n"
         "ပုံတွေ/စာရွက်စာတမ်းတွေ ပို့ချင်ရင်လည်း တိုက်ရိုက် ပို့ပေးလို့ရပါတယ်!"
     )
-    bot.send_message(message.chat.id, welcome_text, reply_markup=get_main_menu())
+    safe_tg_call(bot.send_message, message.chat.id, welcome_text, reply_markup=get_main_menu())
+
+
+# 🖼️ Admin ဘက်မှ File ID ဖြင့် ဓာတ်ပုံပြန်ကြည့်သည့် Command (/photo <file_id> သို့မဟုတ် /pic <file_id>)
+@bot.message_handler(commands=['photo', 'pic'])
+def handle_admin_photo_lookup(message):
+    chat_id = message.chat.id
+    if not is_admin(chat_id):
+        safe_tg_call(
+            bot.send_message,
+            chat_id,
+            "ဒီ command ကို ဆိုင် Admin သာ အသုံးပြုနိုင်ပါတယ် မိတ်ဆွေ! 😊",
+            reply_markup=get_main_menu()
+        )
+        return
+
+    parts = (message.text or "").strip().split(maxsplit=1)
+    if len(parts) < 2 or not parts[1].strip():
+        safe_tg_call(
+            bot.reply_to,
+            message,
+            "အသုံးပြုပုံ: /photo <File ID>\nဥပမာ: /photo AgACAgUAAxkBAAIHHmsSMWc3..."
+        )
+        return
+
+    target_file_id = parts[1].strip()
+    caption_html = (
+        f"🖼️ <b>ပြန်ခေါ်ကြည့်ထားသော ဓာတ်ပုံ</b>\n"
+        f"🔑 <b>File ID:</b> <code>{esc(target_file_id)}</code>"
+    )
+
+    try:
+        safe_tg_call(bot.send_photo, ADMIN_CHAT_ID, target_file_id, caption=caption_html, parse_mode="HTML")
+    except Exception as e:
+        safe_tg_call(
+            bot.reply_to,
+            message,
+            f"❌ File ID ဖြင့် ပုံပြန်ပြ၍ မရပါ: {str(e)}"
+        )
 
 
 # 📲 Admin ဘက်မှ Telegram Native Swipe-Reply ဖြင့် တိုက်ရိုက် စာပြန်သည့် Handler
 @bot.message_handler(func=lambda message: message.reply_to_message is not None)
 def handle_swipe_reply(message):
-    if str(message.chat.id) == str(ADMIN_CHAT_ID):
+    if is_admin(message.chat.id):
         orig_msg = message.reply_to_message
         text_to_search = orig_msg.text or orig_msg.caption or ""
 
@@ -209,12 +281,12 @@ def handle_swipe_reply(message):
                 f"💡 (ဆိုင်သို့ ဆက်လက် စာပြန်လိုပါက ဒီထဲမှာ စာရိုက်၍ တိုက်ရိုက် ပို့နိုင်ပါတယ်)"
             )
             try:
-                bot.send_message(target_chat_id, send_text, reply_markup=get_main_menu())
-                bot.reply_to(message, f"✅ User ({target_chat_id}) ထံ စာပြန်ပို့ပြီးပါပြီ!")
+                safe_tg_call(bot.send_message, target_chat_id, send_text, reply_markup=get_main_menu())
+                safe_tg_call(bot.reply_to, message, f"✅ User ({target_chat_id}) ထံ စာပြန်ပို့ပြီးပါပြီ!")
             except Exception as e:
-                bot.reply_to(message, f"❌ စာပို့၍ မရပါ: {str(e)}")
+                safe_tg_call(bot.reply_to, message, f"❌ စာပို့၍ မရပါ: {str(e)}")
         else:
-            bot.reply_to(message, "⚠️ မူရင်းစာထဲတွင် User ID မတွေ့ပါသဖြင့် စာပြန်၍ မရပါခင်ဗျာ။")
+            safe_tg_call(bot.reply_to, message, "⚠️ မူရင်းစာထဲတွင် User ID မတွေ့ပါသဖြင့် စာပြန်၍ မရပါခင်ဗျာ။")
 
 
 @bot.message_handler(content_types=['photo'])
@@ -250,7 +322,8 @@ def handle_all_messages(message):
 
     if user_text == "💬 စကားပြောမယ်":
         user_states[chat_id] = "AI_CHAT"
-        bot.send_message(
+        safe_tg_call(
+            bot.send_message,
             chat_id,
             "အိုကေ မိတ်ဆွေ! အခု AI နဲ့ စကားပြောနိုင်တဲ့ Mode ထဲ ရောက်ပါပြီ။ သိချင်တာ သို့မဟုတ် မေးချင်တာတွေကို ရိုက်မေးနိုင်ပါပြီနော်။ 🤖✨",
             reply_markup=get_main_menu()
@@ -281,8 +354,9 @@ def handle_all_messages(message):
             InputMediaPhoto(PHOTO_4)
         ]
 
-        bot.send_media_group(chat_id, media_group)
-        bot.send_message(
+        safe_tg_call(bot.send_media_group, chat_id, media_group)
+        safe_tg_call(
+            bot.send_message,
             chat_id,
             "အထက်ပါ ဝန်ဆောင်မှုများနှင့် ပတ်သက်၍ အသေးစိတ် သိရှိလိုပါက မေးမြန်းနိုင်ပါတယ် မိတ်ဆွေ! 👇",
             reply_markup=get_main_menu()
@@ -297,7 +371,7 @@ def handle_all_messages(message):
             "• TikTok: https://www.tiktok.com/@sara.eiswe\n\n"
             "ဆိုင်သို့အချိန်မရွေး ဆက်သွယ်ပြီးမေးလို့ရတယ်နော်! 📱✨"
         )
-        bot.send_message(chat_id, contact_info, reply_markup=get_main_menu())
+        safe_tg_call(bot.send_message, chat_id, contact_info, reply_markup=get_main_menu())
         return
 
     elif user_text == "📍 ဆိုင်လိပ်စာ":
@@ -309,12 +383,13 @@ def handle_all_messages(message):
             "📅 ဆိုင်ဖွင့်ရက်: တနင်္လာ မှ စနေနေ့ အထိ (၁ ပတ်လျှင် ၅ ရက် ~ ၆ ရက်)\n\n"
             "'ထာဝရ' မိတ္တူ/ဓါတ်ပုံ/ဖိတ်စာဆိုင်မှ နွေးထွေးစွာကြိုဆိုပါတယ် မိတ်ဆွေရေ! 😊"
         )
-        bot.send_message(chat_id, location, reply_markup=get_main_menu())
+        safe_tg_call(bot.send_message, chat_id, location, reply_markup=get_main_menu())
         return
 
     elif user_text == "📝 Feedback ပေးမယ်(သို့မဟုတ်)ဆိုင်သို့တိုက်ရိုက်ပြောမယ်":
         user_states[chat_id] = "WAITING_FOR_FEEDBACK"
-        bot.send_message(
+        safe_tg_call(
+            bot.send_message,
             chat_id,
             "ထာဝရ အတွက် အကြံပြုချင်တာ သို့မဟုတ် ပြင်ဆင်စေချင်တာလေးတွေရှိရင် စာရိုက်ပြီး ပို့ပေးခဲ့ပါဦးနော် မိတ်ဆွေ... ✍️✨",
             reply_markup=get_main_menu()
@@ -334,11 +409,11 @@ def handle_all_messages(message):
                 f"👉 <b>ဒီစာကို ဘေးပွတ်ဆွဲ (Reply) ပြီး တိုက်ရိုက် စာပြန်နိုင်ပါသည်။</b>"
             )
             try:
-                bot.send_message(ADMIN_CHAT_ID, admin_msg, parse_mode="HTML")
+                safe_tg_call(bot.send_message, ADMIN_CHAT_ID, admin_msg, parse_mode="HTML")
             except Exception as e:
                 print(f"Admin Relay Error: {e}", flush=True)
 
-        bot.send_message(chat_id, "ဆိုင်သို့ စာပို့လိုက်ပါပြီ မိတ်ဆွေ! ဆိုင်မှ အကြောင်းပြန်ပေးပါလိမ့်မည်။ ❤️", reply_markup=get_main_menu())
+        safe_tg_call(bot.send_message, chat_id, "ဆိုင်သို့ စာပို့လိုက်ပါပြီ မိတ်ဆွေ! ဆိုင်မှ အကြောင်းပြန်ပေးပါလိမ့်မည်။ ❤️", reply_markup=get_main_menu())
         return
 
     if current_state == "WAITING_FOR_FEEDBACK":
@@ -353,11 +428,12 @@ def handle_all_messages(message):
                 f"👉 <b>ဒီစာကို ဘေးပွတ်ဆွဲ (Reply) ပြီး တိုက်ရိုက် စာပြန်နိုင်ပါသည်။</b>"
             )
             try:
-                bot.send_message(ADMIN_CHAT_ID, admin_msg, parse_mode="HTML")
+                safe_tg_call(bot.send_message, ADMIN_CHAT_ID, admin_msg, parse_mode="HTML")
             except Exception as e:
                 print(f"Admin Send Error: {e}", flush=True)
 
-        bot.send_message(
+        safe_tg_call(
+            bot.send_message,
             chat_id,
             "ကျေးဇူးအများကြီးတင်ပါတယ် မိတ်ဆွေ! Feedback လေး ရရှိသွားပါပြီ။ ❤️",
             reply_markup=get_main_menu()
@@ -366,7 +442,7 @@ def handle_all_messages(message):
 
     # တခြား သီးသန့် Mode ထဲမှာ မဟုတ်ပါက AI မှ တိုက်ရိုက် စကားပြန်ပြောမည်
     reply_text = generate_ai_response(user_text)
-    bot.send_message(chat_id, reply_text, reply_markup=get_main_menu())
+    safe_tg_call(bot.send_message, chat_id, reply_text, reply_markup=get_main_menu())
 
 
 if __name__ == "__main__":
