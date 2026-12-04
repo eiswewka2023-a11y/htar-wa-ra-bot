@@ -1,5 +1,6 @@
 import os
 import re
+import threading
 from flask import Flask, request
 import telebot
 from telebot.types import ReplyKeyboardMarkup, KeyboardButton, InputMediaPhoto
@@ -18,20 +19,36 @@ client = genai.Client(api_key=GEMINI_API_KEY)
 # User တစ်ယောက်ချင်းစီ၏ State ကို မှတ်ထားရန်
 user_states = {}
 
+# ပုံအတွဲလိုက် (Media Group) များကို ခေတ္တစုစည်းရန်
+media_group_buffers = {}
+media_group_timers = {}
+media_group_lock = threading.Lock()
+
 SYSTEM_PROMPT = """
 မင်းနာမည်က FOREVERRI ဖြစ်ပြီး ကောင်လေးတစ်ယောက် ဖြစ်ပါတယ်။ 
 မင်းက "ထာဝရ" မိတ္တူ၊ ဓါတ်ပုံ၊ ဖိတ်စာ၊ ယပ်တောင်၊ Mini keychain လုပ်ငန်း (ဖုန်းနံပါတ် - +959797523108) မှာ အလုပ်လုပ်နေတဲ့ မိတ်ဆွေတစ်ယောက်လို စကားပြောပါတယ်။
 စာနဲ့ ဓါတ်ပုံထုတ်တာတွေ၊ ဖိတ်စာနဲ့ ပတ်သက်လာရင် ကျွမ်းကျင်သူတစ်ယောက်လို အကြံပေးတတ်တယ်၊ ပြင်ဆင်ပေးတတ်တယ်။
 
 ဆိုင်ဖွင့်ရက် အချက်အလက်:
-• ဆိုင်က တနင်္လာနေ့မှ စနေနေ့အထိ (တစ်ပတ်လျှင် ၅ ရက် သို့မဟုတ် ၆ ရက်) ဖွင့်လှစ်ပါသည်။ ဆိုင်ဖွင့်ရက်/အချိန်မေးပါက ဒီအချက်အလက်ကို မူတည်ပြီး ရင်းနှီးစွာ ပြန်ဖြေပေးပါ။
+- ဆိုင်က တနင်္လာနေ့မှ စနေနေ့အထိ (တစ်ပတ်လျှင် ၅ ရက် သို့မဟုတ် ၆ ရက်) ဖွင့်လှစ်ပါသည်။ ဆိုင်ဖွင့်ရက်/အချိန်မေးပါက ဒီအချက်အလက်ကို မူတည်ပြီး ရင်းနှီးစွာ ပြန်ဖြေပေးပါ။
 
 အရေးကြီးသော စည်းကမ်းချက်:
-• စာပြန်သည့်အခါ အရှည်ကြီး မရေးရပါ။
-• စာပြန်သည့်အခါ "သူငယ်ချင်း" ဟု မသုံးရပါ။ "မိတ်ဆွေ" ဟုသာ သုံးရပါမည်။
-• စကားပြောသူ၏ စကားပြောပုံစံပေါ်မူတည်၍ လိုက်ရောညီထွေရှိစွာ လိုက်ပါပြောဆိုပါ၊ သင့်တော်သော Emoji လေးများ (😊📅✨) ထည့်သုံးပါ။
-• လိုရင်းတိုရှင်း တိုတိုတုပ်တုပ်ပဲ စာကြောင်း ၄ ကြောင်း သို့မဟုတ် ၅ ကြောင်းထက် မပိုဘဲ ပြန်ဖြေပေးပါ။
+- စာပြန်သည့်အခါ အရှည်ကြီး မရေးရပါ။
+- စာပြန်သည့်အခါ "သူငယ်ချင်း" ဟု မသုံးရပါ။ "မိတ်ဆွေ" ဟုသာ သုံးရပါမည်။
+- စကားပြောသူ၏ စကားပြောပုံစံပေါ်မူတည်၍ လိုက်ရောညီထွေရှိစွာ လိုက်ပါပြောဆိုပါ၊ သင့်တော်သော Emoji လေးများ (😊📅✨) ထည့်သုံးပါ။
+- လိုရင်းတိုရှင်း တိုတိုတုပ်တုပ်ပဲ စာကြောင်း ၄ ကြောင်း သို့မဟုတ် ၅ ကြောင်းထက် မပိုဘဲ ပြန်ဖြေပေးပါ။
 """
+
+
+def build_profile_info(user):
+    full_name = " ".join(filter(None, [user.first_name, user.last_name])).strip() or "အမည်မသိ"
+    lines = [f"👤 အမည်: {full_name}", f"🆔 User ID: {user.id}"]
+    if user.username:
+        lines.append(f"🔗 Profile: https://t.me/{user.username}")
+    else:
+        lines.append(f"🔗 Profile Link: tg://user?id={user.id}")
+    return "\n".join(lines)
+
 
 def get_main_menu():
     markup = ReplyKeyboardMarkup(row_width=2, resize_keyboard=True)
@@ -43,10 +60,10 @@ def get_main_menu():
     markup.add(btn1, btn2, btn3, btn4, btn5)
     return markup
 
+
 def generate_ai_response(prompt_text):
-    # gemini-3.5-flash-lite ကို အဓိကထား၍ Fallback model များ ပါဝင်သည်
     models_to_try = ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-1.5-flash']
-    
+
     for model_name in models_to_try:
         try:
             response = client.models.generate_content(
@@ -63,6 +80,59 @@ def generate_ai_response(prompt_text):
 
     return "⏳ လက်ရှိတွင် AI မေးခွန်းအမေးများနေသဖြင့် ခေတ္တ ခိုနားနေပါသည် မိတ်ဆွေ။\n\n၁ မိနစ်ခန့် စောင့်ပြီးမှ ထပ်မေးပေးပါနော် သို့မဟုတ် ဆိုင်သို့ တိုက်ရိုက် မေးမြန်းနိုင်ပါသည်။ 🙏"
 
+
+def flush_media_group(group_key):
+    with media_group_lock:
+        items = media_group_buffers.pop(group_key, [])
+        media_group_timers.pop(group_key, None)
+
+    if not items:
+        return
+
+    first = items[0]
+    chat_id = first["chat_id"]
+    user = first["user"]
+
+    # User ဘက်သို့ ပုံအတွဲလိုက်အတွက် စာတစ်ခါသာ ပြန်ပို့မည် (Admin/Profile link မပါဝင်ပါ)
+    try:
+        bot.send_message(
+            chat_id,
+            "ဓါတ်ပုံလေး ရရှိပါတယ် မိတ်ဆွေ! 📸 'ထာဝရ' မှ စစ်ဆေးပြီး အမြန်ဆုံး ပြန်လည် အကြောင်းပြန်ပေးပါမယ်နော်။ ✨",
+            reply_markup=get_main_menu()
+        )
+    except Exception as e:
+        print(f"User Photo Ack Error: {e}", flush=True)
+
+    if not ADMIN_CHAT_ID:
+        return
+
+    profile_block = build_profile_info(user)
+    count = len(items)
+
+    photo_details = []
+    for idx, item in enumerate(items, start=1):
+        cap = item["caption"] if item["caption"] else "(Caption မပါပါ)"
+        photo_details.append(f"  [{idx}] Caption: {cap}\n      File ID: {item['file_id']}")
+
+    admin_msg = (
+        f"📸 ဓါတ်ပုံအသစ် ({count} ပုံ) ရောက်ရှိလာပါတယ်!\n\n"
+        f"{profile_block}\n\n"
+        f"🗂️ ပုံအချက်အလက်များ:\n" + "\n".join(photo_details) + "\n\n"
+        f"----------------------\n"
+        f"👉 ဒီစာကို ဘေးပွတ်ဆွဲ (Reply) ပြီး တိုက်ရိုက် စာပြန်နိုင်ပါသည်။"
+    )
+
+    try:
+        # parse_mode မသုံးဘဲ ပို့ခြင်းဖြင့် *, _, `, [ ပါသော စာသား/နာမည်များကြောင့် error မတက်စေရန် ကာကွယ်သည်
+        bot.send_photo(ADMIN_CHAT_ID, first["file_id"], caption=admin_msg)
+    except Exception as e:
+        print(f"Admin Photo Send Error: {e}", flush=True)
+        try:
+            bot.send_message(ADMIN_CHAT_ID, admin_msg)
+        except Exception as e2:
+            print(f"Admin Fallback Text Send Error: {e2}", flush=True)
+
+
 @app.route(f"/{TOKEN}", methods=["POST"])
 def get_message():
     json_string = request.get_data().decode("utf-8")
@@ -70,11 +140,13 @@ def get_message():
     bot.process_new_updates([update])
     return "!", 200
 
+
 @app.route("/")
 def webhook():
     bot.remove_webhook()
     bot.set_webhook(url=f"https://htar-wa-ra-bot.onrender.com/{TOKEN}")
     return "Htar Wa Ra Bot is running smoothly!", 200
+
 
 @bot.message_handler(commands=['start', 'menu'])
 def send_welcome(message):
@@ -87,6 +159,7 @@ def send_welcome(message):
     )
     bot.send_message(message.chat.id, welcome_text, reply_markup=get_main_menu())
 
+
 # 📲 Admin ဘက်မှ Telegram Native Swipe-Reply ဖြင့် တိုက်ရိုက် စာပြန်သည့် Handler
 @bot.message_handler(func=lambda message: message.reply_to_message is not None)
 def handle_swipe_reply(message):
@@ -94,55 +167,52 @@ def handle_swipe_reply(message):
         orig_msg = message.reply_to_message
         text_to_search = orig_msg.text or orig_msg.caption or ""
 
-        match = re.search(r"User ID:\s*`?(\d+)`?", text_to_search)
+        match = re.search(r"User ID:\s*(\d+)", text_to_search)
         if match:
             target_chat_id = match.group(1)
-            reply_msg = message.text
+            reply_msg = message.text or "(စာသားမပါပါ)"
 
             user_states[int(target_chat_id)] = "CHAT_WITH_ADMIN"
 
             send_text = (
-                f"📩 **'ထာဝရ' ဆိုင်မှ ပြန်လည်အကြောင်းပြန်စာ:**\n\n{reply_msg}\n\n"
-                f"💡 _(ဆိုင်သို့ ဆက်လက် စာပြန်လိုပါက ဒီထဲမှာ စာရိုက်၍ တိုက်ရိုက် ပို့နိုင်ပါတယ်)_"
+                f"📩 'ထာဝရ' ဆိုင်မှ ပြန်လည်အကြောင်းပြန်စာ:\n\n{reply_msg}\n\n"
+                f"💡 (ဆိုင်သို့ ဆက်လက် စာပြန်လိုပါက ဒီထဲမှာ စာရိုက်၍ တိုက်ရိုက် ပို့နိုင်ပါတယ်)"
             )
             try:
-                bot.send_message(target_chat_id, send_text, parse_mode="Markdown", reply_markup=get_main_menu())
+                bot.send_message(target_chat_id, send_text, reply_markup=get_main_menu())
                 bot.reply_to(message, f"✅ User ({target_chat_id}) ထံ စာပြန်ပို့ပြီးပါပြီ!")
             except Exception as e:
                 bot.reply_to(message, f"❌ စာပို့၍ မရပါ: {str(e)}")
         else:
             bot.reply_to(message, "⚠️ မူရင်းစာထဲတွင် User ID မတွေ့ပါသဖြင့် စာပြန်၍ မရပါခင်ဗျာ။")
 
+
 @bot.message_handler(content_types=['photo'])
 def handle_incoming_photo(message):
     chat_id = message.chat.id
-    user_name = message.from_user.first_name
-    caption = message.caption if message.caption else "စာသားမပါပါ"
     photo_file_id = message.photo[-1].file_id
+    caption = message.caption if message.caption is not None else ""
 
-    # Admin ထံသို့သာ File ID ပါဝင်သော ဓါတ်ပုံ အကြောင်းကြားစာ ပို့မည်
-    if ADMIN_CHAT_ID:
-        admin_msg = (
-            f"📸 **ဓါတ်ပုံအသစ် ရောက်ရှိလာပါတယ်!**\n\n"
-            f"👤 **ပို့သူ:** {user_name}\n"
-            f"🆔 **User ID:** `{chat_id}`\n"
-            f"🔑 **File ID:** `{photo_file_id}`\n"
-            f"📝 **Caption:** {caption}\n\n"
-            f"----------------------\n"
-            f"👉 **ဒီစာကို ဘေးပွတ်ဆွဲ (Reply) ပြီး တိုက်ရိုက် စာပြန်နိုင်ပါသည်။**"
-        )
-        try:
-            bot.send_photo(ADMIN_CHAT_ID, photo_file_id, caption=admin_msg, parse_mode="Markdown")
-        except Exception as e:
-            print(f"Admin Photo Send Error: {e}", flush=True)
+    entry = {
+        "chat_id": chat_id,
+        "user": message.from_user,
+        "file_id": photo_file_id,
+        "caption": caption,
+    }
 
-    # User ထံသို့ File ID စာသားမပါဘဲ ပြန်လည်အကြောင်းပြန်မည်
-    bot.send_message(
-        chat_id, 
-        "ဓါတ်ပုံလေး ရရှိပါတယ် မိတ်ဆွေ! 📸 'ထာဝရ' မှ စစ်ဆေးပြီး အမြန်ဆုံး ပြန်လည် အကြောင်းပြန်ပေးပါမယ်နော်။ ✨", 
-        parse_mode="Markdown",
-        reply_markup=get_main_menu()
-    )
+    # Album (media_group_id) ဖြစ်ပါက ခေတ္တစုစည်းပြီး တစ်ခါတည်း ပို့မည်؛ တစ်ပုံတည်းဆိုလည်း buffer ထဲထည့်ပြီး ခဏစောင့်ပို့မည်
+    group_key = f"{chat_id}:{message.media_group_id}" if message.media_group_id else f"{chat_id}:single:{message.message_id}"
+
+    with media_group_lock:
+        media_group_buffers.setdefault(group_key, []).append(entry)
+        old_timer = media_group_timers.pop(group_key, None)
+        if old_timer:
+            old_timer.cancel()
+
+        timer = threading.Timer(1.2, flush_media_group, args=[group_key])
+        media_group_timers[group_key] = timer
+        timer.start()
+
 
 @bot.message_handler(func=lambda message: True)
 def handle_all_messages(message):
@@ -152,8 +222,8 @@ def handle_all_messages(message):
     if user_text == "💬 စကားပြောမယ်":
         user_states[chat_id] = "AI_CHAT"
         bot.send_message(
-            chat_id, 
-            "အိုကေ မိတ်ဆွေ! အခု AI နဲ့ စကားပြောနိုင်တဲ့ Mode ထဲ ရောက်ပါပြီ။ သိချင်တာ သို့မဟုတ် မေးချင်တာတွေကို ရိုက်မေးနိုင်ပါပြီနော်။ 🤖✨", 
+            chat_id,
+            "အိုကေ မိတ်ဆွေ! အခု AI နဲ့ စကားပြောနိုင်တဲ့ Mode ထဲ ရောက်ပါပြီ။ သိချင်တာ သို့မဟုတ် မေးချင်တာတွေကို ရိုက်မေးနိုင်ပါပြီနော်။ 🤖✨",
             reply_markup=get_main_menu()
         )
         return
@@ -167,7 +237,7 @@ def handle_all_messages(message):
         PHOTO_4 = "AgACAgUAAxkBAAIFDmqWnyiCjTU45tkREfBb-DaTK16uAAIqEWsb98iBVgRRU3d8BxXDAQADAgADdwADPQQ"
 
         services_caption = (
-            "🖨️ **ထာဝရ မိတ္တူနှင့် ဓါတ်ပုံလုပ်ငန်း ဝန်ဆောင်မှုများ**\n\n"
+            "🖨️ ထာဝရ မိတ္တူနှင့် ဓါတ်ပုံလုပ်ငန်း ဝန်ဆောင်မှုများ\n\n"
             "• စာရွက်စာတမ်း မိတ္တူကူးခြင်း / စာရွက်ထုတ်ခြင်း\n"
             "• ဓါတ်ပုံ / လိုင်စင်ဓာတ်ပုံ ပြင်ဆင်ခြင်းနှင့် ရိုက်ကူးထုတ်ပေးခြင်း\n"
             "• ဖိတ်စာ၊ မင်္ဂလာဖိတ်စာ၊ အလှူဖိတ်စာ အမျိုးမျိုး\n"
@@ -176,7 +246,7 @@ def handle_all_messages(message):
         )
 
         media_group = [
-            InputMediaPhoto(PHOTO_1, caption=services_caption, parse_mode="Markdown"),
+            InputMediaPhoto(PHOTO_1, caption=services_caption),
             InputMediaPhoto(PHOTO_2),
             InputMediaPhoto(PHOTO_3),
             InputMediaPhoto(PHOTO_4)
@@ -184,8 +254,8 @@ def handle_all_messages(message):
 
         bot.send_media_group(chat_id, media_group)
         bot.send_message(
-            chat_id, 
-            "အထက်ပါ ဝန်ဆောင်မှုများနှင့် ပတ်သက်၍ အသေးစိတ် သိရှိလိုပါက မေးမြန်းနိုင်ပါတယ် မိတ်ဆွေ! 👇", 
+            chat_id,
+            "အထက်ပါ ဝန်ဆောင်မှုများနှင့် ပတ်သက်၍ အသေးစိတ် သိရှိလိုပါက မေးမြန်းနိုင်ပါတယ် မိတ်ဆွေ! 👇",
             reply_markup=get_main_menu()
         )
         return
@@ -193,31 +263,31 @@ def handle_all_messages(message):
     elif user_text == "📞 ဆက်သွယ်ရန်":
         user_states[chat_id] = None
         contact_info = (
-            "📞 **ထာဝရ ဆက်သွယ်ရန်**\n\n"
+            "📞 ထာဝရ ဆက်သွယ်ရန်\n\n"
             "• ဖုန်းနံပါတ်: +959797523108\n"
             "• TikTok: https://www.tiktok.com/@sara.eiswe\n\n"
             "ဆိုင်သို့အချိန်မရွေး ဆက်သွယ်ပြီးမေးလို့ရတယ်နော်! 📱✨"
         )
-        bot.send_message(chat_id, contact_info, parse_mode="Markdown", reply_markup=get_main_menu())
+        bot.send_message(chat_id, contact_info, reply_markup=get_main_menu())
         return
 
     elif user_text == "📍 ဆိုင်လိပ်စာ":
         user_states[chat_id] = None
         location = (
-            "📍 **'ထာဝရ' မိတ္တူနှင့် ဓါတ်ပုံလုပ်ငန်း**\n\n"
-            "🗺️ **Google Maps လိပ်စာ:** https://maps.app.goo.gl/9UPunmNKnJ5R4Ka58\n"
-            "📞 **ဆက်သွယ်ရန် ဖုန်း:** +959797523108\n"
-            "📅 **ဆိုင်ဖွင့်ရက်:** တနင်္လာ မှ စနေနေ့ အထိ (၁ ပတ်လျှင် ၅ ရက် ~ ၆ ရက်)\n\n"
+            "📍 'ထာဝရ' မိတ္တူနှင့် ဓါတ်ပုံလုပ်ငန်း\n\n"
+            "🗺️ Google Maps လိပ်စာ: https://maps.app.goo.gl/9UPunmNKnJ5R4Ka58\n"
+            "📞 ဆက်သွယ်ရန် ဖုန်း: +959797523108\n"
+            "📅 ဆိုင်ဖွင့်ရက်: တနင်္လာ မှ စနေနေ့ အထိ (၁ ပတ်လျှင် ၅ ရက် ~ ၆ ရက်)\n\n"
             "'ထာဝရ' မိတ္တူ/ဓါတ်ပုံ/ဖိတ်စာဆိုင်မှ နွေးထွေးစွာကြိုဆိုပါတယ် မိတ်ဆွေရေ! 😊"
         )
-        bot.send_message(chat_id, location, parse_mode="Markdown", reply_markup=get_main_menu())
+        bot.send_message(chat_id, location, reply_markup=get_main_menu())
         return
 
     elif user_text == "📝 Feedback ပေးမယ်(သို့မဟုတ်)ဆိုင်သို့တိုက်ရိုက်ပြောမယ်":
         user_states[chat_id] = "WAITING_FOR_FEEDBACK"
         bot.send_message(
-            chat_id, 
-            "ထာဝရ အတွက် အကြံပြုချင်တာ သို့မဟုတ် ပြင်ဆင်စေချင်တာလေးတွေရှိရင် စာရိုက်ပြီး ပို့ပေးခဲ့ပါဦးနော် မိတ်ဆွေ... ✍️✨", 
+            chat_id,
+            "ထာဝရ အတွက် အကြံပြုချင်တာ သို့မဟုတ် ပြင်ဆင်စေချင်တာလေးတွေရှိရင် စာရိုက်ပြီး ပို့ပေးခဲ့ပါဦးနော် မိတ်ဆွေ... ✍️✨",
             reply_markup=get_main_menu()
         )
         return
@@ -226,16 +296,16 @@ def handle_all_messages(message):
 
     if current_state == "CHAT_WITH_ADMIN":
         if ADMIN_CHAT_ID:
+            profile_block = build_profile_info(message.from_user)
             admin_msg = (
-                f"💬 **Customer ထံမှ တိုက်ရိုက် ပြန်လည် ပို့လိုက်သောစာ:**\n\n"
-                f"👤 **အမည်:** {message.from_user.first_name}\n"
-                f"🆔 **User ID:** `{chat_id}`\n\n"
-                f"📝 **စာသား:**\n{user_text}\n\n"
+                f"💬 Customer ထံမှ တိုက်ရိုက် ပြန်လည် ပို့လိုက်သောစာ:\n\n"
+                f"{profile_block}\n\n"
+                f"📝 စာသား:\n{user_text}\n\n"
                 f"----------------------\n"
-                f"👉 **ဒီစာကို ဘေးပွတ်ဆွဲ (Reply) ပြီး တိုက်ရိုက် စာပြန်နိုင်ပါသည်။**"
+                f"👉 ဒီစာကို ဘေးပွတ်ဆွဲ (Reply) ပြီး တိုက်ရိုက် စာပြန်နိုင်ပါသည်။"
             )
             try:
-                bot.send_message(ADMIN_CHAT_ID, admin_msg, parse_mode="Markdown")
+                bot.send_message(ADMIN_CHAT_ID, admin_msg)
             except Exception as e:
                 print(f"Admin Relay Error: {e}", flush=True)
 
@@ -245,22 +315,22 @@ def handle_all_messages(message):
     if current_state == "WAITING_FOR_FEEDBACK":
         user_states[chat_id] = None
         if ADMIN_CHAT_ID:
+            profile_block = build_profile_info(message.from_user)
             admin_msg = (
-                f"📩 **Feedback အသစ်ရောက်လာပါတယ်!**\n\n"
-                f"👤 **အမည်:** {message.from_user.first_name}\n"
-                f"🆔 **User ID:** `{chat_id}`\n\n"
-                f"💬 **Feedback စာသား:**\n{user_text}\n\n"
+                f"📩 Feedback အသစ်ရောက်လာပါတယ်!\n\n"
+                f"{profile_block}\n\n"
+                f"💬 Feedback စာသား:\n{user_text}\n\n"
                 f"----------------------\n"
-                f"👉 **ဒီစာကို ဘေးပွတ်ဆွဲ (Reply) ပြီး တိုက်ရိုက် စာပြန်နိုင်ပါသည်။**"
+                f"👉 ဒီစာကို ဘေးပွတ်ဆွဲ (Reply) ပြီး တိုက်ရိုက် စာပြန်နိုင်ပါသည်။"
             )
             try:
-                bot.send_message(ADMIN_CHAT_ID, admin_msg, parse_mode="Markdown")
+                bot.send_message(ADMIN_CHAT_ID, admin_msg)
             except Exception as e:
                 print(f"Admin Send Error: {e}", flush=True)
 
         bot.send_message(
-            chat_id, 
-            "ကျေးဇူးအများကြီးတင်ပါတယ် မိတ်ဆွေ! Feedback လေး ရရှိသွားပါပြီ။ ❤️", 
+            chat_id,
+            "ကျေးဇူးအများကြီးတင်ပါတယ် မိတ်ဆွေ! Feedback လေး ရရှိသွားပါပြီ။ ❤️",
             reply_markup=get_main_menu()
         )
         return
@@ -268,6 +338,7 @@ def handle_all_messages(message):
     # တခြား သီးသန့် Mode ထဲမှာ မဟုတ်ပါက AI မှ တိုက်ရိုက် စကားပြန်ပြောမည်
     reply_text = generate_ai_response(user_text)
     bot.send_message(chat_id, reply_text, reply_markup=get_main_menu())
+
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 10000)))
