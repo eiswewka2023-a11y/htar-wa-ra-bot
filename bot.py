@@ -93,13 +93,8 @@ def get_main_menu():
 
 
 def generate_ai_response(prompt_text):
-    # gemini-3.5-flash-lite ကို အဓိကထား၍ Fallback model များ ထည့်သွင်းထားသည်
-    models_to_try = [
-        "gemini-3.5-flash-lite",
-        "gemini-3.5-flash",
-    ]
-
-    location_blocked = False
+    # gemini-3.5-flash-lite ကို အဓိကထား၍ Fallback model များ ပါဝင်သည်
+    models_to_try = ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-1.5-flash']
 
     for model_name in models_to_try:
         try:
@@ -110,16 +105,10 @@ def generate_ai_response(prompt_text):
                     system_instruction=SYSTEM_PROMPT
                 )
             )
-            if response and response.text and response.text.strip():
-                return response.text.strip()
+            if response and response.text:
+                return response.text
         except Exception as e:
-            err_str = str(e)
             print(f"Model {model_name} Error: {e}", flush=True)
-            if "User location is not supported" in err_str or "FAILED_PRECONDITION" in err_str:
-                location_blocked = True
-
-    if location_blocked:
-        return "⚠️ လက်ရှိ IP/Location မှ Gemini API ကို တိုက်ရိုက် ခေါ်သုံး၍ မရသေးပါ မိတ်ဆွေ။ Supported region/network ဖြင့် စမ်းသပ်ပေးပါနော်။ 🙏"
 
     return "⏳ လက်ရှိတွင် AI မေးခွန်းအမေးများနေသဖြင့် ခေတ္တ ခိုနားနေပါသည် မိတ်ဆွေ။\n\n၁ မိနစ်ခန့် စောင့်ပြီးမှ ထပ်မေးပေးပါနော် သို့မဟုတ် ဆိုင်သို့ တိုက်ရိုက် မေးမြန်းနိုင်ပါသည်။ 🙏"
 
@@ -224,7 +213,6 @@ def send_welcome(message):
     safe_tg_call(bot.send_message, message.chat.id, welcome_text, reply_markup=get_main_menu())
 
 
-# 🖼️ Admin ဘက်မှ File ID ဖြင့် ဓာတ်ပုံပြန်ကြည့်သည့် Command (/photo <file_id> သို့မဟုတ် /pic <file_id>)
 @bot.message_handler(commands=['photo', 'pic'])
 def handle_admin_photo_lookup(message):
     chat_id = message.chat.id
